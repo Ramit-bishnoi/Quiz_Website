@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dynamic Quiz — Frugal Testing</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; line-height: 1.4; background:#f5f7fb; color:#0f1724; padding:20px; }
+    .container { max-width:1100px; margin:0 auto; background:white; border-radius:12px; box-shadow:0 8px 30px rgba(12,15,20,0.06); overflow:hidden; }
+    header { padding:18px 22px; display:flex; gap:16px; align-items:center; justify-content:space-between; border-bottom:1px solid #eef2f7; }
+    header h1 { font-size:18px; }
+    header .meta { font-size:13px; color:#475569; }
+    main { display:grid; grid-template-columns: 1fr 320px; gap:18px; padding:18px; }
+    @media (max-width: 920px) { main { grid-template-columns: 1fr; } .sidebar { order:2; } .quiz-area { order:1; } }
+    .quiz-area { padding: 12px; }
+    .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+    .controls select, .controls button { padding:10px 12px; border-radius:8px; border:1px solid #e2e8f0; background:white; font-size:14px; }
+    .controls .start-btn { background:#0ea5a4; color:white; border:none; cursor:pointer; }
+    .controls .start-btn:disabled { opacity:0.6; cursor:not-allowed; }
+    .card { background:#ffffff; border-radius:10px; padding:16px; box-shadow: 0 1px 0 rgba(15,23,42,0.02); border:1px solid #eef2f7; }
+    .question-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+    .question-text { font-size:18px; margin-bottom:12px; }
+    .options { display:flex; flex-direction:column; gap:8px; }
+    .option { padding:10px 12px; border-radius:8px; border:1px solid #e6eef5; cursor:pointer; background:linear-gradient(180deg,#fff,#fbfdff); }
+    .option.selected { border-color:#0ea5a4; background:rgba(14,165,164,0.06); }
+    .nav { display:flex; justify-content:space-between; gap:10px; margin-top:12px; }
+    .nav button { padding:10px 14px; border-radius:8px; border:none; cursor:pointer; background:#111827; color:white; }
+    .timer { font-weight:600; color:#ef4444; display:inline-block; background:#fff7f7; padding:6px 10px; border-radius:8px; border:1px solid #fee2e2; }
+    .sidebar { padding:12px; display:flex; flex-direction:column; gap:12px; }
+    .progress-grid { display:grid; grid-template-columns: repeat(5,1fr); gap:8px; }
+    .qbtn { padding:10px; border-radius:8px; border:1px solid #e6eef5; background:white; cursor:pointer; }
+    .qbtn.answered { background:linear-gradient(90deg,#ecfccb,#bbf7d0); border-color:#bbf7d0; }
+    .qbtn.current { outline:3px solid rgba(34,197,94,0.12); }
+    .summary { font-size:14px; color:#475569; }
+    .result-area { padding:10px; display:none; gap:12px; }
+    .result-top { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+    .stats { display:flex; gap:12px; align-items:center; }
+    .stat { padding:8px 12px; border-radius:8px; background:#f8fafc; font-weight:600; text-align:center; }
+    @media (max-width: 520px) { .question-text { font-size:16px; } .options .option { font-size:14px; padding:12px; } .progress-grid { grid-template-columns: repeat(4,1fr); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Dynamic Quiz Application</h1>
+        <div class="meta">Select category & difficulty → Start → Answer questions</div>
+      </div>
+      <div class="meta">Frugal Testing — Frontend-only Demo</div>
+    </header>
+
+    <main>
+      <section class="quiz-area">
+        <div class="card">
+          <div class="controls">
+            <select id="category-select" aria-label="Select category">
+              <option value="general">General Knowledge</option>
+              <option value="programming">Programming</option>
+              <option value="math">Mathematics</option>
+            </select>
+
+            <select id="difficulty-select" aria-label="Select difficulty">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+
+            <button id="start-btn" class="start-btn">Start Quiz</button>
+
+            <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+              <div>Time left: <span id="timer-display" class="timer">--</span></div>
+            </div>
+          </div>
+
+          <div id="quiz-container" style="margin-top:8px;">
+            <div id="question-card" class="card" style="display:none;">
+              <div class="question-header">
+                <div>Question <span id="current-index">1</span> / <span id="total-questions">1</span></div>
+                <div id="difficulty-badge" style="font-size:13px; color:#475569;"></div>
+              </div>
+
+              <div class="question-text" id="question-text">Question text will appear here.</div>
+
+              <div class="options" id="options-list"></div>
+
+              <div class="nav">
+                <button id="prev-btn" type="button">Prev</button>
+                <div style="display:flex; gap:8px;">
+                  <button id="submit-btn" type="button">Submit Quiz</button>
+                  <button id="next-btn" type="button">Next</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="pre-start" class="card" style="padding:18px;">
+              <p style="color:#475569;">Choose a category and difficulty, then click <strong>Start Quiz</strong>. Each question has a time limit. The quiz stores answers in JavaScript (no backend).</p>
+            </div>
+
+            <div id="result-card" class="card result-area">
+              <div class="result-top">
+                <div>
+                  <h2>Results</h2>
+                  <div class="summary" id="result-summary"></div>
+                </div>
+                <div class="stats">
+                  <div class="stat" id="stat-correct">Correct: 0</div>
+                  <div class="stat" id="stat-wrong">Wrong: 0</div>
+                  <div class="stat" id="stat-time">Total Time: 0s</div>
+                </div>
+              </div>
+
+              <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:12px;">
+                <div style="flex:1 1 320px;">
+                  <canvas id="timeChart" height="240"></canvas>
+                </div>
+                <div style="flex:1 1 240px;">
+                  <canvas id="pieChart" height="240"></canvas>
+                </div>
+              </div>
+
+              <div style="margin-top:12px;">
+                <button id="retake-btn" class="start-btn">Retake Quiz</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="card">
+          <h3 style="margin-bottom:8px;">Question Navigation</h3>
+          <div class="progress-grid" id="progress-grid">
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:8px;">Quick Stats</h3>
+          <div class="summary">
+            <div>Total Questions: <span id="sidebar-total">0</span></div>
+            <div>Answered: <span id="sidebar-answered">0</span></div>
+            <div>Unanswered: <span id="sidebar-unanswered">0</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:8px;">Legend</h3>
+          <div style="font-size:13px; color:#475569;">
+            <div style="margin-bottom:6px;"><span style="display:inline-block;width:12px;height:12px;background:#bbf7d0;border-radius:3px;margin-right:8px;"></span>Answered</div>
+            <div><span style="display:inline-block;width:12px;height:12px;background:#fff;border:1px solid #e6eef5;border-radius:3px;margin-right:8px;"></span>Unanswered</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+  const QUESTION_BANK = {
+    general: [
+      { q: "What is the capital of India?", options:["Mumbai","Chennai","New Delhi","Kolkata"], answer:2 },
+      { q: "Which planet is called the Red Planet?", options:["Earth","Mars","Jupiter","Saturn"], answer:1 },
+      { q: "Which language do web browsers run?", options:["Python","C++","JavaScript","Rust"], answer:2 },
+      { q: "What does CPU stand for?", options:["Central Processing Unit","Computer Primary Unit","Control Processing Unit","Central Program Unit"], answer:0 },
+      { q: "Which organ purifies blood in human body?", options:["Heart","Liver","Lungs","Kidney"], answer:3 }
+    ],
+    programming: [
+      { q: "Which HTML tag is used for the largest heading?", options:["<h6>","<h1>","<head>","<title>"], answer:1 },
+      { q: "Which method is used to add an element at the end of an array in JS?", options:["add()","push()","append()","insert()"], answer:1 },
+      { q: "Which keyword declares a constant in JavaScript?", options:["let","const","var","final"], answer:1 },
+      { q: "What is Big O of binary search (sorted array)?", options:["O(n)","O(log n)","O(n log n)","O(1)"], answer:1 },
+      { q: "Which HTTP status code means Not Found?", options:["200","301","404","500"], answer:2 }
+    ],
+    math: [
+      { q: "What is 12 × 11?", options:["132","121","143","112"], answer:0 },
+      { q: "What is the derivative of x^2 ?", options:["2x","x","x^2","1"], answer:0 },
+      { q: "If angle A is 90°, what is cos A?", options:["0","1","-1","Undefined"], answer:0 },
+      { q: "What is 7! (7 factorial)?", options:["5040","720","362880","120"], answer:0 },
+      { q: "What is sqrt(81)?", options:["7","8","9","10"], answer:2 }
+    ]
+  };
+  let questions = [];
+  let userAnswers = [];
+  let timeSpent = [];
+  let currentIndex = 0;
+  let timer = null;
+  let timeLeft = 0;
+  let questionTimeLimit = 20;
+  let isRunning = false;
+
+  const categorySelect = document.getElementById('category-select');
+  const difficultySelect = document.getElementById('difficulty-select');
+  const startBtn = document.getElementById('start-btn');
+  const questionCard = document.getElementById('question-card');
+  const preStart = document.getElementById('pre-start');
+  const qText = document.getElementById('question-text');
+  const optionsList = document.getElementById('options-list');
+  const currentIndexEl = document.getElementById('current-index');
+  const totalQuestionsEl = document.getElementById('total-questions');
+  const timerDisplay = document.getElementById('timer-display');
+  const difficultyBadge = document.getElementById('difficulty-badge');
+  const prevBtn = document.getElementById('prev-btn');
+  const nextBtn = document.getElementById('next-btn');
+  const submitBtn = document.getElementById('submit-btn');
+  const progressGrid = document.getElementById('progress-grid');
+  const sidebarTotal = document.getElementById('sidebar-total');
+  const sidebarAnswered = document.getElementById('sidebar-answered');
+  const sidebarUnanswered = document.getElementById('sidebar-unanswered');
+  const resultCard = document.getElementById('result-card');
+  const resultSummary = document.getElementById('result-summary');
+  const statCorrect = document.getElementById('stat-correct');
+  const statWrong = document.getElementById('stat-wrong');
+  const statTime = document.getElementById('stat-time');
+  const retakeBtn = document.getElementById('retake-btn');
+
+  function getTimeLimitForDifficulty(diff) {
+    if (diff === 'easy') return 30;
+    if (diff === 'medium') return 20;
+    if (diff === 'hard') return 15;
+    return 20;
+  }
+
+  function shuffle(arr) {
+    for (let i = arr.length-1; i>0; i--) {
+      const j = Math.floor(Math.random()*(i+1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+
+  function startQuiz() {
+    const cat = categorySelect.value;
+    const diff = difficultySelect.value;
+    questions = JSON.parse(JSON.stringify(QUESTION_BANK[cat] || []));
+    shuffle(questions);
+    questionTimeLimit = getTimeLimitForDifficulty(diff);
+    userAnswers = Array(questions.length).fill(null);
+    timeSpent = Array(questions.length).fill(0);
+    currentIndex = 0;
+    isRunning = true;
+    totalQuestionsEl.textContent = questions.length;
+    sidebarTotal.textContent = questions.length;
+    difficultyBadge.textContent = diff.toUpperCase();
+    preStart.style.display = 'none';
+    resultCard.style.display = 'none';
+    questionCard.style.display = 'block';
+    buildProgressGrid();
+    renderQuestion();
+    startTimerForCurrent();
+    updateSidebarCounts();
+  }
+
+  function buildProgressGrid() {
+    progressGrid.innerHTML = '';
+    for (let i=0; i<questions.length; i++) {
+      const btn = document.createElement('button');
+      btn.textContent = i+1;
+      btn.className = 'qbtn';
+      btn.addEventListener('click', ()=> { jumpToQuestion(i); });
+      progressGrid.appendChild(btn);
+    }
+    refreshProgressGridVisual();
+  }
+
+  function refreshProgressGridVisual() {
+    const buttons = progressGrid.querySelectorAll('.qbtn');
+    buttons.forEach((btn, idx) => {
+      btn.classList.toggle('answered', userAnswers[idx] !== null);
+      btn.classList.toggle('current', idx === currentIndex);
+    });
+  }
+
+  function renderQuestion() {
+    const q = questions[currentIndex];
+    currentIndexEl.textContent = currentIndex + 1;
+    qText.textContent = q.q;
+    optionsList.innerHTML = '';
+    q.options.forEach((opt, idx) => {
+      const div = document.createElement('div');
+      div.className = 'option' + (userAnswers[currentIndex] === idx ? ' selected' : '');
+      div.setAttribute('role','button');
+      div.setAttribute('tabindex','0');
+      div.innerHTML = `<span style="margin-right:10px;font-weight:600">${String.fromCharCode(65+idx)}.</span> ${opt}`;
+      div.addEventListener('click', ()=> chooseOption(idx));
+      div.addEventListener('keydown', (e)=> { if (e.key==='Enter') chooseOption(idx); });
+      optionsList.appendChild(div);
+    });
+    refreshProgressGridVisual();
+  }
+
+  function chooseOption(idx) {
+    userAnswers[currentIndex] = idx;
+    renderQuestion();
+    updateSidebarCounts();
+  }
+
+  function jumpToQuestion(i) {
+    stopTimerForCurrent();
+    currentIndex = i;
+    renderQuestion();
+    startTimerForCurrent();
+  }
+
+  function startTimerForCurrent() {
+    if (timer) { clearInterval(timer); timer = null; }
+    timeLeft = questionTimeLimit;
+    timerDisplay.textContent = timeLeft + 's';
+    timer = setInterval(() => {
+      timeLeft--;
+      timerDisplay.textContent = timeLeft + 's';
+      timeSpent[currentIndex] += 1;
+      if (timeLeft <= 0) {
+        clearInterval(timer);
+        timer = null;
+        autoAdvanceAfterTimeout();
+      }
+    }, 1000);
+  }
+
+  function stopTimerForCurrent() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function autoAdvanceAfterTimeout() {
+    if (currentIndex >= questions.length - 1) {
+      finishQuiz();
+    } else {
+      currentIndex++;
+      renderQuestion();
+      startTimerForCurrent();
+    }
+    refreshProgressGridVisual();
+    updateSidebarCounts();
+  }
+
+  prevBtn.addEventListener('click', ()=> {
+    if (!isRunning) return;
+    stopTimerForCurrent();
+    if (currentIndex > 0) currentIndex--;
+    renderQuestion();
+    startTimerForCurrent();
+  });
+
+  nextBtn.addEventListener('click', ()=> {
+    if (!isRunning) return;
+    stopTimerForCurrent();
+    if (currentIndex < questions.length - 1) currentIndex++;
+    renderQuestion();
+    startTimerForCurrent();
+  });
+
+  submitBtn.addEventListener('click', ()=> {
+    if (!isRunning) return;
+    if (confirm('Submit the quiz and view results?')) {
+      stopTimerForCurrent();
+      finishQuiz();
+    }
+  });
+
+  startBtn.addEventListener('click', startQuiz);
+
+  retakeBtn.addEventListener('click', ()=> {
+    preStart.style.display = 'block';
+    questionCard.style.display = 'none';
+    resultCard.style.display = 'none';
+    isRunning = false;
+    userAnswers = [];
+    timeSpent = [];
+    currentIndex = 0;
+    timerDisplay.textContent = '--';
+  });
+
+  function finishQuiz() {
+    isRunning = false;
+    stopTimerForCurrent();
+    let correct = 0, wrong = 0, unanswered = 0, totalTime = 0;
+    const perQuestionTime = [];
+    for (let i=0; i<questions.length; i++) {
+      totalTime += timeSpent[i] || 0;
+      perQuestionTime.push(timeSpent[i] || 0);
+      if (userAnswers[i] === null) {
+        unanswered++;
+        wrong++;
+      } else if (userAnswers[i] === questions[i].answer) {
+        correct++;
+      } else {
+        wrong++;
+      }
+    }
+    resultCard.style.display = 'block';
+    resultSummary.innerHTML = `You answered ${correct} correctly out of ${questions.length}.<br>Unanswered: ${unanswered}. Difficulty: ${difficultySelect.value.toUpperCase()}.`;
+    statCorrect.textContent = `Correct: ${correct}`;
+    statWrong.textContent = `Wrong: ${wrong}`;
+    statTime.textContent = `Total Time: ${totalTime}s`;
+    renderCharts(perQuestionTime, correct, wrong);
+    refreshProgressGridVisual();
+    updateSidebarCounts();
+    resultCard.scrollIntoView({behavior:'smooth'});
+  }
+
+  let timeChart = null;
+  let pieChart = null;
+
+  function renderCharts(perQuestionTime, correct, wrong) {
+    const labels = questions.map((q, i) => 'Q' + (i+1));
+    const ctx = document.getElementById('timeChart').getContext('2d');
+    if (timeChart) timeChart.destroy();
+    timeChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [{ label: 'Time spent (s)', data: perQuestionTime, borderWidth: 1 }]
+      },
+      options: { scales: { y: { beginAtZero: true, ticks: { stepSize: 5 } } }, plugins: { legend: { display:false } }, responsive: true, maintainAspectRatio: false }
+    });
+    const ctx2 = document.getElementById('pieChart').getContext('2d');
+    if (pieChart) pieChart.destroy();
+    pieChart = new Chart(ctx2, {
+      type: 'doughnut',
+      data: { labels: ['Correct', 'Wrong'], datasets: [{ label: 'Performance', data: [correct, wrong] }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position:'bottom' } } }
+    });
+  }
+
+  function updateSidebarCounts() {
+    const answered = userAnswers.filter(x=> x!==null).length;
+    const total = questions.length;
+    sidebarAnswered.textContent = answered;
+    sidebarUnanswered.textContent = total - answered;
+  }
+
+  document.addEventListener('keydown', (e)=>{
+    if (!isRunning) return;
+    const kc = e.key;
+    if (/^[1-9]$/.test(kc)) {
+      const num = Number(kc);
+      const q = questions[currentIndex];
+      if (q && q.options[num-1] !== undefined) {
+        chooseOption(num-1);
+      }
+    }
+    if (kc.toLowerCase() === 'n') nextBtn.click();
+    if (kc.toLowerCase() === 'p') prevBtn.click();
+  });
+
+  timerDisplay.textContent = '--';
+  totalQuestionsEl.textContent = '0';
+  sidebarTotal.textContent = '0';
+  sidebarAnswered.textContent = '0';
+  sidebarUnanswered.textContent = '0';
+  </script>
+</body>
+</html>
